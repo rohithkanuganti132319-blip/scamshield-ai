@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import AdmZip from 'adm-zip'
 import { analyzeDocument, getSupportedExtensions } from '../backend/document-analyzer.js'
 
-describe('Document Analyzer', () => {
-  it('supports daily file extensions (PPT, Word, Excel, PDF, Text, CSV, etc.)', () => {
+describe('AI Document & Text Origin Detector', () => {
+  it('supports daily file formats (PPT, Word, Excel, PDF, Text, CSV, etc.)', () => {
     const exts = getSupportedExtensions()
     assert.ok(exts.includes('.pdf'), 'must support PDF')
     assert.ok(exts.includes('.docx'), 'must support Word docx')
@@ -14,101 +14,104 @@ describe('Document Analyzer', () => {
     assert.ok(exts.includes('.txt'), 'must support TXT')
   })
 
-  it('detects dangerous double extension spoofing', async () => {
-    const bytes = Buffer.from('fake document content')
+  it('detects AI-generated text with classic LLM clichés, low burstiness and symmetry', async () => {
+    const aiText = `In today's fast-paced digital world, it is crucial to understand the multifaceted landscape of modern technology.
+Delving into this rich tapestry of innovation serves as a testament to human progress.
+Artificial intelligence plays a pivotal role in shaping our ever-evolving landscape.
+Furthermore, we must seamlessly integrate these tools to navigate the complexities of our era.
+In conclusion, it is clear that embracing this paradigm is of paramount importance.
+
+Key Strategic Pillars:
+- **Scalable Architecture:** Ensures systems remain robust and responsive under growing demands.
+- **Data Governance:** Maintains stringent compliance across all operational touchpoints.
+- **User Centricity:** Fosters sustained user engagement and seamless customer journeys.
+`
+    const bytes = Buffer.from(aiText, 'utf8')
     const result = await analyzeDocument({
       bytes,
-      fileName: 'invoice_2026.pdf.exe',
-      mimeType: 'application/octet-stream'
-    })
-
-    assert.equal(result.level, 'High')
-    assert.ok(result.signals.some((s) => s.category === 'File Spoofing'))
-  })
-
-  it('detects disguised Windows executable binary', async () => {
-    const bytes = Buffer.from('MZ\x90\x00\x03\x00\x00\x00This program cannot be run in DOS mode')
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'QuarterlyReport.docx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    })
-
-    assert.equal(result.level, 'High')
-    assert.ok(result.signals.some((s) => s.name.includes('PE/MZ')))
-  })
-
-  it('detects malicious macro with auto-execution in Office document', async () => {
-    const zip = new AdmZip()
-    zip.addFile('word/document.xml', Buffer.from('<w:document><w:body><w:p><w:r><w:t>Please enable content to view invoice</w:t></w:r></w:p></w:body></w:document>'))
-    zip.addFile('word/vbaProject.bin', Buffer.from('Sub AutoOpen() Shell("powershell.exe -enc ...") End Sub'))
-    const bytes = zip.toBuffer()
-
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'Overdue_Invoice.docm',
-      mimeType: 'application/vnd.ms-word.document.macroEnabled.12'
-    })
-
-    assert.equal(result.level, 'High')
-    assert.ok(result.signals.some((s) => s.category === 'Malicious Macro'))
-    assert.ok(result.signals.some((s) => s.category === 'Social Engineering Lure'))
-  })
-
-  it('detects CSV and Excel formula injection (DDE commands)', async () => {
-    const csvContent = 'ID,Name,Amount\n1,Alice,100\n2,Bob,=cmd|\'/C calc\'!A0\n'
-    const bytes = Buffer.from(csvContent, 'utf8')
-
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'payroll_report.csv',
-      mimeType: 'text/csv'
-    })
-
-    assert.equal(result.level, 'High')
-    assert.ok(result.signals.some((s) => s.category === 'Formula Injection'))
-  })
-
-  it('inspects PowerPoint presentations and extracts text safely', async () => {
-    const zip = new AdmZip()
-    zip.addFile('ppt/slides/slide1.xml', Buffer.from('<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Q3 Sales Review Meeting Agenda</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'))
-    const bytes = zip.toBuffer()
-
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'Sales_Strategy.pptx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-    })
-
-    assert.equal(result.level, 'Low')
-    assert.equal(result.score, 0)
-    assert.ok(result.textPreview.includes('Q3 Sales Review Meeting Agenda'))
-  })
-
-  it('detects suspicious PDF objects like /Launch or /JavaScript', async () => {
-    const pdfData = `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Launch /F (cmd.exe) >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF`
-    const bytes = Buffer.from(pdfData, 'latin1')
-
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'Confidential_Contract.pdf',
-      mimeType: 'application/pdf'
-    })
-
-    assert.equal(result.level, 'High')
-    assert.ok(result.signals.some((s) => s.category === 'Process Launch'))
-  })
-
-  it('marks a clean text file as Low risk', async () => {
-    const bytes = Buffer.from('Meeting notes:\n- Review sprint backlog\n- Discuss frontend styling\n- Plan next release date.\n')
-    const result = await analyzeDocument({
-      bytes,
-      fileName: 'notes.txt',
+      fileName: 'Strategy_Executive_Summary.txt',
       mimeType: 'text/plain'
     })
 
-    assert.equal(result.level, 'Low')
-    assert.equal(result.score, 0)
-    assert.equal(result.signals.length, 0)
+    assert.equal(result.verdict, 'likely_ai_generated')
+    assert.ok(result.aiProbability >= 65, `Expected high AI probability, got ${result.aiProbability}%`)
+    assert.ok(result.parameters.clichés.count >= 4, 'Should detect multiple LLM clichés')
+    assert.equal(result.parameters.symmetry.isSymmetrical, true, 'Should detect symmetrical bold bullet structure')
+  })
+
+  it('identifies human-authored text with high burstiness, contractions, and natural variance', async () => {
+    const humanText = `Hey team, quick update on where we're at right now.
+I was checking the latest deployment logs this morning and noticed a weird spike in latency around 3 AM.
+It's not breaking anything yet, but we shouldn't just let it slide.
+Can we jump on a 5-minute call before lunch?
+Also, don't forget to submit your time-off requests by Thursday if you're taking off next week. Thanks!
+`
+    const bytes = Buffer.from(humanText, 'utf8')
+    const result = await analyzeDocument({
+      bytes,
+      fileName: 'morning_standup_notes.txt',
+      mimeType: 'text/plain'
+    })
+
+    assert.equal(result.verdict, 'likely_human_written')
+    assert.ok(result.aiProbability < 35, `Expected low AI probability, got ${result.aiProbability}%`)
+    assert.equal(result.parameters.clichés.count, 0)
+  })
+
+  it('detects AI-generated Word document with zero edit time and AI clichés', async () => {
+    const zip = new AdmZip()
+    zip.addFile('word/document.xml', Buffer.from(`
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:r><w:t>In today's fast-paced world, organizations must delve into multifaceted solutions.</w:t></w:r></w:p>
+          <w:p><w:r><w:t>This serves as a testament to unlocking the full potential of digital transformation.</w:t></w:r></w:p>
+          <w:p><w:r><w:t>In conclusion, it is evident that these strategies play a pivotal role.</w:t></w:r></w:p>
+        </w:body>
+      </w:document>
+    `))
+    zip.addFile('docProps/app.xml', Buffer.from(`
+      <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">
+        <TotalTime>0</TotalTime>
+        <Application>Microsoft Office Word</Application>
+      </Properties>
+    `))
+    const bytes = zip.toBuffer()
+
+    const result = await analyzeDocument({
+      bytes,
+      fileName: 'Digital_Transformation_Report.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    })
+
+    assert.ok(result.aiProbability >= 60)
+    assert.ok(result.parameters.clichés.count >= 3)
+  })
+
+  it('detects AI presentation tools and slide structure in PowerPoint (.pptx)', async () => {
+    const zip = new AdmZip()
+    zip.addFile('ppt/slides/slide1.xml', Buffer.from(`
+      <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld><p:spTree><p:sp><p:txBody>
+          <a:p><a:r><a:t>Harnessing the Power of Next-Gen Technology</a:t></a:r></a:p>
+          <a:p><a:r><a:t>In today's fast-paced era, we must navigate the complexities of modern markets.</a:t></a:r></a:p>
+        </p:txBody></p:sp></p:spTree></p:cSld>
+      </p:sld>
+    `))
+    zip.addFile('docProps/core.xml', Buffer.from(`
+      <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:creator>Gamma.app AI Generator</dc:creator>
+      </cp:coreProperties>
+    `))
+    const bytes = zip.toBuffer()
+
+    const result = await analyzeDocument({
+      bytes,
+      fileName: 'Market_Overview.pptx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    })
+
+    assert.equal(result.verdict, 'likely_ai_generated')
+    assert.ok(result.parameters.metadata.detectedGenerators.length > 0)
+    assert.ok(result.parameters.metadata.detectedGenerators[0].includes('Gamma'))
   })
 })
